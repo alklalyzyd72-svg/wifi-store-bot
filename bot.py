@@ -157,6 +157,65 @@ def buy_net_cmd(message):
     bot.send_message(message.chat.id, "اختر الشبكة المطلوبة:", reply_markup=net_markup())
 
 
+
+def _detect_network_from_text(text):
+    if not isinstance(text, str):
+        return None
+    low = text.lower()
+    if "غزة" in text or "gaza" in low:
+        return "gaza"
+    if "هلا" in text or "hala" in low:
+        return "hala"
+    return None
+
+def _detect_category_from_text(text):
+    if not isinstance(text, str):
+        return None
+    for cat in (5000, 2500, 1500, 1000, 500, 300, 200, 100):
+        if str(cat) in text:
+            return cat
+    return None
+
+@bot.callback_query_handler(func=lambda c: isinstance(c.data, str) and ("buy" in c.data.lower() or "card" in c.data.lower() or "gaza" in c.data.lower() or "hala" in c.data.lower()))
+def cb_buy_separated_network(call):
+    data = call.data or ""
+    msg_txt = getattr(call.message, "text", "") or ""
+    net = _detect_network_from_text(data) or _detect_network_from_text(msg_txt)
+    cat = _detect_category_from_text(data) or _detect_category_from_text(msg_txt)
+    if not net or not cat:
+        return
+    uid = call.from_user.id
+    try:
+        conn = sqlite3.connect("wifi_store.db")
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT id, card_code FROM cards WHERE network = ? AND category = ? AND is_sold = 0 ORDER BY id ASC LIMIT 1",
+            (net, cat)
+        )
+        row = cur.fetchone()
+        if not row:
+            conn.close()
+            bot.answer_callback_query(call.id, "الكروت نفدت لهذه الشبكة والفئة", show_alert=True)
+            return
+        card_id, card_code = row
+        cur.execute("UPDATE cards SET is_sold = 1 WHERE id = ? AND is_sold = 0", (card_id,))
+        if cur.rowcount == 0:
+            conn.rollback()
+            conn.close()
+            bot.answer_callback_query(call.id, "تم بيع الكرت للتو، جرّب مرة أخرى", show_alert=True)
+            return
+        conn.commit()
+        conn.close()
+        net_label = "غزة نت" if net == "gaza" else "هلا نت"
+        bot.answer_callback_query(call.id, "تم صرف الكرت")
+        bot.send_message(uid, f"تم شراء كرت ({net_label}) - فئة {cat}:\n`{card_code}`", parse_mode="Markdown")
+    except Exception as e:
+        try:
+            bot.answer_callback_query(call.id, "حدث خطأ أثناء الشراء", show_alert=True)
+        except Exception:
+            pass
+        print("BUY_NET_ERR:", e, flush=True)
+
 @bot.callback_query_handler(func=lambda call: call.data == "back_networks")
 def back_net_cb(call):
     bot.edit_message_text("اختر الشبكة المطلوبة:", call.message.chat.id, call.message.message_id, reply_markup=net_markup())
