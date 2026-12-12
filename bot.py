@@ -84,6 +84,37 @@ def pay_markup():
 pending_topups = {}
 
 
+
+@bot.message_handler(func=lambda m: isinstance(m.text, str) and m.text.startswith("بث:") and getattr(m.from_user, "id", None) == 1638687860)
+def cmd_owner_bth_top(message):
+    print("BTH_RECEIVED_FROM_OWNER", flush=True)
+    txt = message.text.split("بث:", 1)[1].strip()
+    if not txt:
+        bot.reply_to(message, "اكتب الرسالة بعد بث:\nمثال:\nبث: أهلاً بالجميع")
+        return
+    try:
+        conn = sqlite3.connect("wifi_store.db")
+        cur = conn.cursor()
+        cur.execute("SELECT DISTINCT user_id FROM users WHERE user_id IS NOT NULL")
+        rows = cur.fetchall()
+        conn.close()
+    except Exception as e:
+        print("BTH_DB_ERR:", e, flush=True)
+        bot.reply_to(message, f"خطأ في قراءة الأعضاء: {e}")
+        return
+    ok, fail = 0, 0
+    st = bot.reply_to(message, f"جاري الإرسال إلى {len(rows)} عضو...")
+    for (uid,) in rows:
+        try:
+            bot.send_message(uid, txt)
+            ok += 1
+        except Exception:
+            fail += 1
+    try:
+        bot.edit_message_text(f"اكتمل الإرسال.\nنجح: {ok}\nفشل: {fail}", st.chat.id, st.message_id)
+    except Exception:
+        bot.reply_to(message, f"اكتمل الإرسال. نجح: {ok}، فشل: {fail}")
+
 @bot.message_handler(commands=["start"])
 def start_cmd(message):
     ensure_user(message.from_user.id)
