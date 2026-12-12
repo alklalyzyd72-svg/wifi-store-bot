@@ -86,6 +86,42 @@ pending_topups = {}
 
 
 
+
+def _insert_net_cards(message, prefix, net_name):
+    body = message.text.split(prefix, 1)[1].strip()
+    tokens = body.replace("(", " ").replace(")", " ").replace(",", " ").split()
+    if len(tokens) < 2 or not tokens[0].isdigit():
+        bot.reply_to(
+            message,
+            f"أرسل الفئة ثم الأكواد في رسالة واحدة:\n{prefix} 100 111222 333444"
+        )
+        return
+    cat = int(tokens[0])
+    codes = tokens[1:]
+    added = 0
+    try:
+        conn = sqlite3.connect("wifi_store.db")
+        cur = conn.cursor()
+        for c in codes:
+            cur.execute(
+                "INSERT INTO cards (network, category, card_code, is_sold) VALUES (?, ?, ?, 0)",
+                (net_name, cat, c)
+            )
+            added += 1
+        conn.commit()
+        conn.close()
+        bot.reply_to(message, f"تم شحن {added} كرت ({net_name}) للفئة {cat}.")
+    except Exception as e:
+        bot.reply_to(message, f"خطأ أثناء الشحن: {e}")
+
+@bot.message_handler(func=lambda m: isinstance(m.text, str) and m.text.startswith("شحن غزة:") and getattr(m.from_user, "id", None) == 1638687860)
+def cmd_owner_add_gaza(message):
+    _insert_net_cards(message, "شحن غزة:", "gaza")
+
+@bot.message_handler(func=lambda m: isinstance(m.text, str) and m.text.startswith("شحن هلا:") and getattr(m.from_user, "id", None) == 1638687860)
+def cmd_owner_add_hala(message):
+    _insert_net_cards(message, "شحن هلا:", "hala")
+
 @bot.message_handler(func=lambda m: isinstance(m.text, str) and m.text.startswith("شحن:") and getattr(m.from_user, "id", None) == 1638687860)
 def cmd_owner_add_cards(message):
     body = message.text.split("شحن:", 1)[1].strip()
