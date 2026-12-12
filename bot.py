@@ -60,6 +60,10 @@ def get_balance(user_id):
 def main_menu():
     m = types.ReplyKeyboardMarkup(resize_keyboard=True)
     m.row("📶 شراء كرت", "💰 شحن الرصيد")
+    if getattr(locals().get("message"), "from_user", None) and message.from_user.id == ADMIN_ID:
+        m.add(types.KeyboardButton("🎛 لوحة التحكم"))
+    elif locals().get("user_id") == ADMIN_ID:
+        m.add(types.KeyboardButton("🎛 لوحة التحكم"))
     m.row("💼 رصيدي")
     return m
 
