@@ -16,9 +16,23 @@ DB = os.getenv("DB_PATH", "gaza_net.db")
 CATEGORIES = [100, 200, 300, 500, 1000, 1500, 2500, 5000]
 
 PAYMENTS = {
-    "basiri": "🏦 بنك البسيري\nالاسم: زيد حسن سالم الكلالي\nرقم الحساب: 231034574",
-    "karimi": "🏦 بنك الكريمي\nالاسم: زيد حسن سالم الكلالي\nرقم الحساب: 3156288453\nالعملة: ريال يمني",
-    "unified": "📲 الشبكة الموحدة\nالاسم: زيد حسن سالم الكلالي\nرقم الجوال: 781442392\nأرسل رقم الحوالة بعد التحويل."
+    "basiri": (
+        "🏦 بنك البسيري ✨\n"
+        "👤 الاسم: زيد حسن سالم الكلالي\n"
+        "🔢 رقم الحساب: 231034574"
+    ),
+    "karimi": (
+        "🏦 بنك الكريمي ✨\n"
+        "👤 الاسم: زيد حسن سالم الكلالي\n"
+        "🔢 رقم الحساب: 3156288453\n"
+        "💱 العملة: ريال يمني"
+    ),
+    "unified": (
+        "📲 الشبكة الموحدة ⚡\n"
+        "👤 الاسم: زيد حسن سالم الكلالي\n"
+        "📱 رقم الجوال: 781442392\n"
+        "📩 أرسل رقم الحوالة بعد التحويل."
+    )
 }
 
 logging.basicConfig(level=logging.INFO)
@@ -47,7 +61,7 @@ def is_admin(user_id):
 
 def main_menu(admin=False):
     buttons = [
-        [InlineKeyboardButton("🛒 شراء كروت", callback_data="buy"), InlineKeyboardButton("💳 شحن الرصيد", callback_data="charge")],
+        [InlineKeyboardButton("🛒 شراء الكروت", callback_data="buy"), InlineKeyboardButton("💳 شحن الرصيد", callback_data="charge")],
         [InlineKeyboardButton("👛 رصيدي", callback_data="balance"), InlineKeyboardButton("📦 طلباتي", callback_data="orders")],
         [InlineKeyboardButton("☎️ الدعم الفني", callback_data="support")]
     ]
@@ -65,7 +79,12 @@ def admin_menu():
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
     register_user(update.effective_user)
-    await update.message.reply_text("🌐 أهلاً بك في متجر غزة نت\n\nاختر الخدمة المطلوبة:", reply_markup=main_menu(is_admin(update.effective_user.id)))
+    await update.message.reply_text(
+        "🌐 أهلاً بك في متجر غزة نت ✨\n\n"
+        "🚀 احصل على كروت الإنترنت بسرعة وأمان.\n"
+        "👇 اختر الخدمة المطلوبة:",
+        reply_markup=main_menu(is_admin(update.effective_user.id))
+    )
 
 async def buy_cards(query):
     with connect() as con:
@@ -73,7 +92,7 @@ async def buy_cards(query):
     avail = {r["category"]: r["total"] for r in rows}
     buttons = [[InlineKeyboardButton(f"🎫 {c:,} ريال ({avail.get(c, 0)})", callback_data=f"buy_{c}")] for c in CATEGORIES]
     buttons.append([InlineKeyboardButton("↩️ رجوع", callback_data="home")])
-    await query.edit_message_text("🛒 اختر فئة الكرت:", reply_markup=InlineKeyboardMarkup(buttons))
+    await query.edit_message_text("🛒 اختر فئة الكرت المطلوبة:", reply_markup=InlineKeyboardMarkup(buttons))
 
 async def purchase(query, user_id, category):
     with connect() as con:
@@ -83,21 +102,27 @@ async def purchase(query, user_id, category):
             user = con.execute("SELECT balance FROM users WHERE id=?", (user_id,)).fetchone()
             if not user or user["balance"] < category:
                 con.rollback()
-                return await query.edit_message_text("❌ رصيدك غير كافٍ.", reply_markup=main_menu(is_admin(user_id)))
+                return await query.edit_message_text("❌ رصيدك غير كافٍ لإتمام الشراء.", reply_markup=main_menu(is_admin(user_id)))
             card = con.execute("SELECT id, code FROM cards WHERE category=? AND sold=0 ORDER BY id ASC LIMIT 1", (category,)).fetchone()
             if not card:
                 con.rollback()
-                return await query.edit_message_text("❌ نفدت الكروت من هذه الفئة.", reply_markup=main_menu(is_admin(user_id)))
+                return await query.edit_message_text("⚠️ نفدت الكروت من هذه الفئة حالياً.", reply_markup=main_menu(is_admin(user_id)))
             if con.execute("UPDATE cards SET sold=1 WHERE id=? AND sold=0", (card["id"],)).rowcount == 0 or con.execute("UPDATE users SET balance=balance-? WHERE id=? AND balance>=?", (category, user_id, category)).rowcount == 0:
                 con.rollback()
-                return await query.edit_message_text("تعذر إتمام الشراء، حاول مرة أخرى.", reply_markup=main_menu(is_admin(user_id)))
+                return await query.edit_message_text("⚠️ تعذر إتمام الشراء، حاول مرة أخرى.", reply_markup=main_menu(is_admin(user_id)))
             con.execute("INSERT INTO purchases(user_id, category, card_id, date) VALUES(?, ?, ?, ?)", (user_id, category, card["id"], datetime.now().isoformat()))
             con.commit()
         except Exception:
             con.rollback()
             logging.exception("Purchase error")
-            return await query.edit_message_text("حدث خطأ، حاول مرة أخرى.")
-    await query.edit_message_text(f"✅ تمت عملية الشراء بنجاح!\n\n🎫 الفئة: {category:,} ريال\n🔐 الكرت:\n`{card['code']}`", parse_mode="Markdown", reply_markup=main_menu(is_admin(user_id)))
+            return await query.edit_message_text("⚠️ حدث خطأ أثناء الشراء، حاول مرة أخرى.")
+    await query.edit_message_text(
+        f"✅ تمت عملية الشراء بنجاح 🎉\n\n"
+        f"🎫 الفئة: {category:,} ريال\n"
+        f"🔐 كود الكرت:\n`{card['code']}`",
+        parse_mode="Markdown",
+        reply_markup=main_menu(is_admin(user_id))
+    )
 
 async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -108,7 +133,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data == "home":
         context.user_data.clear()
-        await query.edit_message_text("🌐 متجر غزة نت\nاختر الخدمة:", reply_markup=main_menu(is_admin(uid)))
+        await query.edit_message_text("🌐 متجر غزة نت ✨\n👇 اختر الخدمة المطلوبة:", reply_markup=main_menu(is_admin(uid)))
     elif data == "buy":
         await buy_cards(query)
     elif data.startswith("buy_"):
@@ -122,9 +147,11 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ]))
     elif data.startswith("pay_"):
         method = data.replace("pay_", "")
+        if method not in PAYMENTS:
+            return await query.edit_message_text("⚠️ طريقة الدفع هذه غير متاحة.", reply_markup=main_menu(is_admin(uid)))
         context.user_data["topup_method"] = method
         context.user_data["step"] = "amount"
-        await query.edit_message_text(PAYMENTS[method] + "\n\nأرسل مبلغ الشحن بالريال اليمني.")
+        await query.edit_message_text(PAYMENTS[method] + "\n\n💵 أرسل مبلغ الشحن بالريال اليمني.")
     elif data == "balance":
         with connect() as con:
             row = con.execute("SELECT balance FROM users WHERE id=?", (uid,)).fetchone()
@@ -132,10 +159,10 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data == "orders":
         with connect() as con:
             rows = con.execute("SELECT category FROM purchases WHERE user_id=? ORDER BY id DESC LIMIT 10", (uid,)).fetchall()
-        msg = "📦 مشترياتك الأخيرة:\n\n" + "\n".join(f"🎫 {r['category']:,} ريال" for r in rows) if rows else "لا توجد مشتريات حتى الآن."
+        msg = "📦 مشترياتك الأخيرة:\n\n" + "\n".join(f"🎫 {r['category']:,} ريال" for r in rows) if rows else "📭 لا توجد مشتريات حتى الآن."
         await query.edit_message_text(msg, reply_markup=main_menu(is_admin(uid)))
     elif data == "support":
-        await query.edit_message_text("☎️ للدعم الفني تواصل مع إدارة غزة نت.", reply_markup=main_menu(is_admin(uid)))
+        await query.edit_message_text("☎️ للدعم الفني تواصل مع إدارة غزة نت ✨", reply_markup=main_menu(is_admin(uid)))
     elif data == "admin":
         if not is_admin(uid):
             return await query.edit_message_text("⛔ غير مصرح لك.")
@@ -143,11 +170,11 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif not is_admin(uid):
         await query.edit_message_text("⛔ ليس لديك صلاحية.")
     elif data == "add_card":
-        await query.edit_message_text("اختر فئة الكرت:", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(f"{c:,} ريال", callback_data=f"category_{c}")] for c in CATEGORIES]))
+        await query.edit_message_text("🎫 اختر فئة الكرت:", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(f"{c:,} ريال", callback_data=f"category_{c}")] for c in CATEGORIES]))
     elif data.startswith("category_"):
         context.user_data["category"] = int(data.split("_")[1])
         context.user_data["step"] = "card_code"
-        await query.edit_message_text(f"أرسل كود الكرت أو عدة أكواد (كل كود في سطر) لفئة {context.user_data['category']:,} ريال.")
+        await query.edit_message_text(f"✍️ أرسل كود الكرت أو عدة أكواد (كل كود في سطر) لفئة {context.user_data['category']:,} ريال.")
     elif data == "stock":
         with connect() as con:
             rows = con.execute("SELECT category, COUNT(*) AS total FROM cards WHERE sold=0 GROUP BY category").fetchall()
@@ -158,13 +185,13 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         with connect() as con:
             rows = con.execute("SELECT * FROM topups WHERE status='pending'").fetchall()
         if not rows:
-            return await query.edit_message_text("لا توجد طلبات معلقة.", reply_markup=admin_menu())
+            return await query.edit_message_text("📭 لا توجد طلبات معلقة.", reply_markup=admin_menu())
         for r in rows:
             await query.message.reply_text(
-                f"طلب شحن #{r['id']}\nالمستخدم: {r['user_id']}\nالمبلغ: {r['amount']:,} ريال\nالطريقة: {r['method']}\nرقم الحوالة: {r['reference']}",
+                f"🧾 طلب شحن #{r['id']}\n👤 المستخدم: {r['user_id']}\n💵 المبلغ: {r['amount']:,} ريال\n💳 الطريقة: {r['method']}\n🔢 رقم الحوالة: {r['reference']}",
                 reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ قبول", callback_data=f"approve_{r['id']}"), InlineKeyboardButton("❌ رفض", callback_data=f"reject_{r['id']}")]])
             )
-        await query.edit_message_text("طلبات الشحن أعلاه.", reply_markup=admin_menu())
+        await query.edit_message_text("📋 طلبات الشحن أعلاه.", reply_markup=admin_menu())
     elif data.startswith("approve_") or data.startswith("reject_"):
         topup_id = int(data.split("_")[1])
         approve = data.startswith("approve_")
@@ -173,17 +200,17 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             row = con.execute("SELECT * FROM topups WHERE id=? AND status='pending'", (topup_id,)).fetchone()
             if not row:
                 con.rollback()
-                return await query.edit_message_text("تمت مراجعة الطلب مسبقاً.")
+                return await query.edit_message_text("⚠️ تمت مراجعة الطلب مسبقاً.")
             con.execute("UPDATE topups SET status=? WHERE id=?", ("approved" if approve else "rejected", topup_id))
             if approve:
                 con.execute("INSERT OR IGNORE INTO users(id, balance) VALUES(?, 0)", (row["user_id"],))
                 con.execute("UPDATE users SET balance=balance+? WHERE id=?", (row["amount"], row["user_id"]))
             con.commit()
-        await context.bot.send_message(row["user_id"], "✅ تم قبول شحن رصيدك وإضافته إلى حسابك." if approve else "❌ تم رفض طلب الشحن. تواصل مع الإدارة.")
-        await query.edit_message_text("تمت مراجعة طلب الشحن بنجاح.", reply_markup=admin_menu())
+        await context.bot.send_message(row["user_id"], "✅ تم قبول شحن رصيدك وإضافته إلى حسابك 🎉" if approve else "❌ تم رفض طلب الشحن. تواصل مع الإدارة.")
+        await query.edit_message_text("✅ تمت مراجعة طلب الشحن بنجاح.", reply_markup=admin_menu())
     elif data == "edit_balance":
         context.user_data["step"] = "admin_balance"
-        await query.edit_message_text("أرسل رقم المستخدم والمبلغ بهذا الشكل:\n123456789 500\n\nللخصم أرسل مبلغاً سالباً.")
+        await query.edit_message_text("👥 أرسل رقم المستخدم والمبلغ بهذا الشكل:\n123456789 500\n\n➖ للخصم أرسل مبلغاً سالباً.")
     elif data == "stats":
         with connect() as con:
             users = con.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
@@ -202,10 +229,10 @@ async def messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if amount <= 0:
                 raise ValueError
         except ValueError:
-            return await update.message.reply_text("أرسل مبلغاً صحيحاً.")
+            return await update.message.reply_text("⚠️ أرسل مبلغاً صحيحاً.")
         context.user_data["amount"] = amount
         context.user_data["step"] = "reference"
-        return await update.message.reply_text("أرسل رقم الحوالة بعد التحويل.")
+        return await update.message.reply_text("🔢 أرسل رقم الحوالة بعد التحويل.")
     elif step == "reference":
         amount = context.user_data.pop("amount")
         method = context.user_data.pop("topup_method")
@@ -213,11 +240,11 @@ async def messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
         with connect() as con:
             req_id = con.execute("INSERT INTO topups(user_id, amount, method, reference) VALUES(?, ?, ?, ?)", (uid, amount, method, text)).lastrowid
             con.commit()
-        await update.message.reply_text(f"✅ تم إرسال طلب الشحن رقم #{req_id}.\nسيتم التحقق من الحوالة قبل إضافة الرصيد.")
+        await update.message.reply_text(f"✅ تم إرسال طلب الشحن رقم #{req_id}.\n⏳ سيتم التحقق من الحوالة قبل إضافة الرصيد.")
         for admin_id in ADMIN_IDS:
             await context.bot.send_message(
                 admin_id,
-                f"🔔 طلب شحن جديد #{req_id}\nالمستخدم: {uid}\nالمبلغ: {amount:,} ريال\nالطريقة: {method}\nرقم الحوالة: {text}",
+                f"🔔 طلب شحن جديد #{req_id}\n👤 المستخدم: {uid}\n💵 المبلغ: {amount:,} ريال\n💳 الطريقة: {method}\n🔢 رقم الحوالة: {text}",
                 reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ قبول", callback_data=f"approve_{req_id}"), InlineKeyboardButton("❌ رفض", callback_data=f"reject_{req_id}")]])
             )
     elif step == "card_code" and is_admin(uid):
@@ -225,19 +252,19 @@ async def messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data.pop("step", None)
         codes = [c.strip() for c in re.split(r"[\n,]+", text) if c.strip()]
         if not codes:
-            return await update.message.reply_text("أرسل كوداً صحيحاً واحداً على الأقل.", reply_markup=admin_menu())
+            return await update.message.reply_text("⚠️ أرسل كوداً صحيحاً واحداً على الأقل.", reply_markup=admin_menu())
         with connect() as con:
             for c in codes:
                 con.execute("INSERT INTO cards(category, code, sold) VALUES(?, ?, 0)", (category, c))
             con.commit()
-        await update.message.reply_text(f"✅ تمت إضافة {len(codes)} كرت بنجاح.\nالفئة: {category:,} ريال", reply_markup=admin_menu())
+        await update.message.reply_text(f"✅ تمت إضافة {len(codes)} كرت بنجاح 🎉\n🎫 الفئة: {category:,} ريال", reply_markup=admin_menu())
     elif step == "admin_balance" and is_admin(uid):
         try:
             target, amount = map(int, text.split())
             if amount == 0:
                 raise ValueError
         except ValueError:
-            return await update.message.reply_text("الصيغة الصحيحة:\n123456789 500")
+            return await update.message.reply_text("⚠️ الصيغة الصحيحة:\n123456789 500")
         context.user_data.pop("step", None)
         with connect() as con:
             con.execute("INSERT OR IGNORE INTO users(id, balance) VALUES(?, 0)", (target,))
