@@ -212,6 +212,138 @@ def _detect_category_from_text(text):
             return cat
     return None
 
+
+USER_NET_CHOICE = {}
+
+def _get_net_from_any(text):
+    if not isinstance(text, str):
+        return None
+    low = text.lower()
+    if "غزة" in text or "gaza" in low:
+        return "gaza"
+    if "هلا" in text or "hala" in low:
+        return "hala"
+    return None
+
+def _get_cat_from_any(text):
+    if not isinstance(text, str):
+        return None
+    for cat in (5000, 2500, 1500, 1000, 500, 300, 200, 100):
+        if f"فئة {cat}" in text or f"_{cat}" in text or f":{cat}" in text or f" {cat} " in f" {text} ":
+            return cat
+    return None
+
+def _count_available_cards(net, cat):
+    conn = sqlite3.connect("wifi_store.db")
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT COUNT(*) FROM cards WHERE network = ? AND category = ? AND is_sold = 0",
+        (net, cat)
+    )
+    cnt = cur.fetchone()[0]
+    conn.close()
+    return cnt
+
+@bot.callback_query_handler(func=lambda c: isinstance(c.data, str) and ("gaza" in c.data.lower() or "hala" in c.data.lower() or "غزة" in c.data or "هلا" in c.data))
+def cb_select_network_menu(call):
+    data = call.data or ""
+    net = _get_net_from_any(data)
+    if not net:
+        return
+    cat_in_data = _get_cat_from_any(data)
+    uid = call.from_user.id
+    USER_NET_CHOICE[uid] = net
+    net_ar = "غزة نت" if net == "gaza" else "هلا نت"
+
+    # إذا ضغط على فئة للشراء
+    if cat_in_data and ("buy" in data.lower() or "cat" in data.lower() or "pay" in data.lower() or data.endswith(f"_{cat_in_data}")):
+        cat = cat_in_data
+        try:
+            conn = sqlite3.connect("wifi_store.db")
+            cur = conn.cursor()
+            cur.execute("INSERT OR IGNORE INTO users (user_id, balance) VALUES (?, 0)", (uid,))
+            cur.execute("SELECT balance FROM users WHERE user_id = ?", (uid,))
+            row_bal = cur.fetchone()
+            bal = row_bal[0] if row_bal else 0
+
+            if bal < cat:
+                conn.rollback()
+                conn.close()
+                bot.answer_callback_query(call.id, f"رصيدك غير كافٍ ({bal} ريال). المطلوب: {cat} ريال", show_alert=True)
+                return
+
+            cur.execute(
+                "SELECT id, card_code FROM cards WHERE network = ? AND category = ? AND is_sold = 0 ORDER BY id ASC LIMIT 1",
+                (net, cat)
+            )
+            card_row = cur.fetchone()
+            if not card_row:
+                conn.rollback()
+                conn.close()
+                bot.answer_callback_query(call.id, f"لا توجد كروت متوفرة حالياً في {net_ar} فئة {cat}", show_alert=True)
+                return
+
+            card_id, card_code = card_row
+            cur.execute("UPDATE users SET balance = balance - ? WHERE user_id = ? AND balance >= ?", (cat, uid, cat))
+            if cur.rowcount == 0:
+                conn.rollback()
+                conn.close()
+                bot.answer_callback_query(call.id, "تعذر خصم الرصيد، حاول مرة أخرى", show_alert=True)
+                return
+
+            cur.execute("UPDATE cards SET is_sold = 1 WHERE id = ? AND is_sold = 0", (card_id,))
+            if cur.rowcount == 0:
+                conn.rollback()
+                conn.close()
+                bot.answer_callback_query(call.id, "تم بيع الكرت للتو، حاول مرة أخرى", show_alert=True)
+                return
+
+            conn.commit()
+            cur.execute("SELECT balance FROM users WHERE user_id = ?", (uid,))
+            new_bal = cur.fetchone()[0]
+            conn.close()
+
+            bot.answer_callback_query(call.id, "تم الشراء بنجاح")
+            bot.send_message(
+                uid,
+                f"تم شراء كرت ({net_ar}) - فئة {cat}:\n`{card_code}`\nرصيدك المتبقي: {new_bal} ريال",
+                parse_mode="Markdown"
+            )
+            return
+        except Exception as e:
+            try:
+                bot.answer_callback_query(call.id, "حدث خطأ أثناء الشراء", show_alert=True)
+            except Exception:
+                pass
+            print("BUY_ERR:", e, flush=True)
+            return
+
+    # عرض قائمة الفئات المحدّثة بعدد المتوفر الحقيقي للشبكة المختارة
+    try:
+        from telebot import types
+        kb = types.InlineKeyboardMarkup(row_width=2)
+        cats = [100, 200, 300, 500, 1000, 1500, 2500, 5000]
+        btns = []
+        for c_val in cats:
+            avail = _count_available_cards(net, c_val)
+            btns.append(
+                types.InlineKeyboardButton(
+                    text=f"فئة {c_val} ريال (متوفر: {avail})",
+                    callback_data=f"buy_{net}_{c_val}"
+                )
+            )
+        for i in range(0, len(btns), 2):
+            kb.row(*btns[i:i+2])
+        bot.edit_message_text(
+            chat_id=call.message.chat.id,
+            message_id=call.message.message_id,
+            text=f"شبكة: {net_ar}\nاختر الفئة المطلوبة:",
+            reply_markup=kb
+        )
+        bot.answer_callback_query(call.id)
+    except Exception as e:
+        print("MENU_ERR:", e, flush=True)
+
 @bot.callback_query_handler(func=lambda c: isinstance(c.data, str) and ("buy" in c.data.lower() or "card" in c.data.lower() or "gaza" in c.data.lower() or "hala" in c.data.lower()))
 def cb_buy_separated_network(call):
     data = call.data or ""
