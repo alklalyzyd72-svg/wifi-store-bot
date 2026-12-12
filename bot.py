@@ -95,7 +95,7 @@ def cmd_owner_bth_top(message):
     try:
         conn = sqlite3.connect("wifi_store.db")
         cur = conn.cursor()
-        cur.execute("SELECT DISTINCT user_id FROM users WHERE user_id IS NOT NULL")
+        cur.execute("SELECT DISTINCT user_id FROM (SELECT user_id FROM users WHERE user_id IS NOT NULL UNION SELECT user_id FROM topups WHERE user_id IS NOT NULL)")
         rows = cur.fetchall()
         conn.close()
     except Exception as e:
@@ -532,7 +532,7 @@ def cmd_ar_broadcast(message):
     try:
         conn = sqlite3.connect("wifi_store.db")
         cur = conn.cursor()
-        cur.execute("SELECT DISTINCT user_id FROM users WHERE user_id IS NOT NULL")
+        cur.execute("SELECT DISTINCT user_id FROM (SELECT user_id FROM users WHERE user_id IS NOT NULL UNION SELECT user_id FROM topups WHERE user_id IS NOT NULL)")
         rows = cur.fetchall()
         conn.close()
     except Exception as e:
@@ -561,7 +561,7 @@ def cmd_owner_bth(message):
     try:
         conn = sqlite3.connect("wifi_store.db")
         cur = conn.cursor()
-        cur.execute("SELECT DISTINCT user_id FROM users WHERE user_id IS NOT NULL")
+        cur.execute("SELECT DISTINCT user_id FROM (SELECT user_id FROM users WHERE user_id IS NOT NULL UNION SELECT user_id FROM topups WHERE user_id IS NOT NULL)")
         rows = cur.fetchall()
         conn.close()
     except Exception as e:
