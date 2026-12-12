@@ -85,6 +85,32 @@ pending_topups = {}
 
 
 
+
+@bot.message_handler(func=lambda m: isinstance(m.text, str) and m.text.startswith("شحن:") and getattr(m.from_user, "id", None) == 1638687860)
+def cmd_owner_add_cards(message):
+    body = message.text.split("شحن:", 1)[1].strip()
+    parts = body.split()
+    if len(parts) < 2 or not parts[0].isdigit():
+        bot.reply_to(message, "الصيغة الصحيحة:\nشحن: [الفئة] [كود1] [كود2]\nمثال:\nشحن: 100 123456 789012")
+        return
+    cat = int(parts[0])
+    codes = parts[1:]
+    added = 0
+    try:
+        conn = sqlite3.connect("wifi_store.db")
+        cur = conn.cursor()
+        for c in codes:
+            cur.execute(
+                "INSERT INTO cards (category, card_code, is_sold) VALUES (?, ?, 0)",
+                (cat, c)
+            )
+            added += 1
+        conn.commit()
+        conn.close()
+        bot.reply_to(message, f"تمت إضافة {added} كرت بنجاح إلى الفئة {cat}.")
+    except Exception as e:
+        bot.reply_to(message, f"حدث خطأ أثناء إضافة الكروت: {e}")
+
 @bot.message_handler(func=lambda m: isinstance(m.text, str) and m.text.startswith("بث:") and getattr(m.from_user, "id", None) == 1638687860)
 def cmd_owner_bth_top(message):
     print("BTH_RECEIVED_FROM_OWNER", flush=True)
