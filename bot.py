@@ -488,3 +488,34 @@ def _patched_send_message(chat_id, text, *args, **kwargs):
         _attach_admin_btn(rm, chat_id)
     return _orig_send_message(chat_id, text, *args, **kwargs)
 bot.send_message = _patched_send_message
+
+
+@bot.message_handler(func=lambda m: isinstance(m.text, str) and m.text.startswith("إرسال للكل"))
+def cmd_ar_broadcast(message):
+    if getattr(message.from_user, "id", None) != ADMIN_ID:
+        return
+    msg_text = message.text.replace("إرسال للكل", "", 1).strip()
+    if not msg_text:
+        bot.reply_to(message, "اكتب الرسالة بعد عبارة: إرسال للكل\nمثال:\nإرسال للكل تم توفير كروت جديدة")
+        return
+    try:
+        conn = sqlite3.connect("wifi_store.db")
+        cur = conn.cursor()
+        cur.execute("SELECT DISTINCT user_id FROM users WHERE user_id IS NOT NULL")
+        rows = cur.fetchall()
+        conn.close()
+    except Exception as e:
+        bot.reply_to(message, f"خطأ في قاعدة البيانات: {e}")
+        return
+    ok, fail = 0, 0
+    st = bot.reply_to(message, f"جاري الإرسال إلى {len(rows)} عضو...")
+    for (uid,) in rows:
+        try:
+            bot.send_message(uid, msg_text)
+            ok += 1
+        except Exception:
+            fail += 1
+    try:
+        bot.edit_message_text(f"تم الإرسال.\nنجح: {ok}\nفشل: {fail}", st.chat.id, st.message_id)
+    except Exception:
+        bot.reply_to(message, f"تم الإرسال. نجح: {ok}، فشل: {fail}")
