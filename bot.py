@@ -286,3 +286,180 @@ def stock_cmd(message):
 
 print("Bot is running...")
 bot.infinity_polling(skip_pending=True)
+
+admin_states = {}
+
+def admin_panel_kb():
+    kb = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
+    kb.add(
+        types.KeyboardButton("➕ شحن كروت يدوي"),
+        types.KeyboardButton("📢 رسالة جماعية"),
+    )
+    kb.add(
+        types.KeyboardButton("📦 المخزون الحالي"),
+        types.KeyboardButton("⬅️ القائمة الرئيسية"),
+    )
+    return kb
+
+@bot.message_handler(func=lambda m: m.text == "🎛 لوحة التحكم" and m.from_user.id == ADMIN_ID)
+def open_admin_panel(message):
+    admin_states.pop(message.from_user.id, None)
+    bot.send_message(
+        message.chat.id,
+        "🎛 <b>لوحة التحكم:</b>\nاختر العملية المطلوبة:",
+        parse_mode="HTML",
+        reply_markup=admin_panel_kb(),
+    )
+
+@bot.message_handler(func=lambda m: m.text == "➕ شحن كروت يدوي" and m.from_user.id == ADMIN_ID)
+def choose_net_for_cards(message):
+    kb = types.InlineKeyboardMarkup(row_width=2)
+    buttons = [
+        types.InlineKeyboardButton(net_name, callback_data=f"adm_net:{net_key}")
+        for net_key, net_name in NETWORKS.items()
+    ]
+    kb.add(*buttons)
+    bot.send_message(
+        message.chat.id,
+        "اختر الشبكة التي تريد شحن كروتها لحالها:",
+        reply_markup=kb,
+    )
+
+@bot.callback_query_handler(func=lambda call: call.data.startswith("adm_net:") and call.from_user.id == ADMIN_ID)
+def choose_cat_for_cards(call):
+    net_key = call.data.split(":", 1)[1]
+    net_name = NETWORKS.get(net_key, net_key)
+    cats = NETWORK_PRICES.get(net_key, [])
+    kb = types.InlineKeyboardMarkup(row_width=3)
+    buttons = [
+        types.InlineKeyboardButton(str(cat), callback_data=f"adm_cat:{net_key}:{cat}")
+        for cat in cats
+    ]
+    kb.add(*buttons)
+    bot.answer_callback_query(call.id)
+    bot.edit_message_text(
+        f"اختر الفئة لشبكة <b>{net_name}</b>:",
+        chat_id=call.message.chat.id,
+        message_id=call.message.message_id,
+        parse_mode="HTML",
+        reply_markup=kb,
+    )
+
+@bot.callback_query_handler(func=lambda call: call.data.startswith("adm_cat:") and call.from_user.id == ADMIN_ID)
+def ask_cards_codes(call):
+    _, net_key, cat_str = call.data.split(":", 2)
+    net_name = NETWORKS.get(net_key, net_key)
+    admin_states[call.from_user.id] = {
+        "action": "add_cards",
+        "network": net_key,
+        "category": int(cat_str),
+    }
+    bot.answer_callback_query(call.id)
+    bot.send_message(
+        call.from_user.id,
+        f"أرسل أكواد كروت <b>{net_name}</b> — فئة <b>{cat_str}</b> (كل كود في سطر مستقل):",
+        parse_mode="HTML",
+    )
+
+@bot.message_handler(func=lambda m: m.text == "📢 رسالة جماعية" and m.from_user.id == ADMIN_ID)
+def ask_broadcast_msg(message):
+    admin_states[message.from_user.id] = {"action": "broadcast"}
+    bot.send_message(
+        message.chat.id,
+        "📢 اكتب الرسالة التي تريد إرسالها لكل الأعضاء في البوت:",
+    )
+
+@bot.message_handler(func=lambda m: m.text == "📦 المخزون الحالي" and m.from_user.id == ADMIN_ID)
+def show_admin_stock(message):
+    conn, cursor = get_db()
+    txt = "📦 <b>المخزون الحالي:</b>\n"
+    for nk, nn in NETWORKS.items():
+        txt += f"\n📡 <b>{nn}</b>:\n"
+        for cat in NETWORK_PRICES.get(nk, []):
+            cursor.execute(
+                "SELECT COUNT(*) FROM cards WHERE network=? AND category=? AND is_sold=0",
+                (nk, cat),
+            )
+            count = cursor.fetchone()[0]
+            txt += f"• فئة {cat}: <b>{count}</b>\n"
+    conn.close()
+    bot.send_message(message.chat.id, txt, parse_mode="HTML")
+
+@bot.message_handler(func=lambda m: m.from_user.id in admin_states)
+def handle_admin_actions(message):
+    uid = message.from_user.id
+    if uid != ADMIN_ID:
+        return
+    state = admin_states.get(uid)
+    if not state:
+        return
+
+    if message.text and message.text.startswith("/"):
+        admin_states.pop(uid, None)
+        return
+
+    action = state.get("action")
+
+    if action == "add_cards":
+        codes = [line.strip() for line in (message.text or "").splitlines() if line.strip()]
+        if not codes:
+            bot.send_message(message.chat.id, "لم أجد أكواداً صالحة. أرسل كوداً واحداً على الأقل.")
+            return
+
+        net_key = state["network"]
+        cat_val = state["category"]
+        net_name = NETWORKS.get(net_key, net_key)
+
+        conn, cursor = get_db()
+        for code in codes:
+            cursor.execute(
+                "INSERT INTO cards (network, category, card_code, is_sold) VALUES (?, ?, ?, 0)",
+                (net_key, cat_val, code),
+            )
+        conn.commit()
+        conn.close()
+
+        admin_states.pop(uid, None)
+        bot.send_message(
+            message.chat.id,
+            f"✅ تمت إضافة <b>{len(codes)}</b> كرت إلى <b>{net_name}</b> — فئة <b>{cat_val}</b>.",
+            parse_mode="HTML",
+        )
+
+    elif action == "broadcast":
+        broadcast_text = message.text
+        admin_states.pop(uid, None)
+
+        conn, cursor = get_db()
+        cursor.execute("SELECT user_id FROM users")
+        rows = cursor.fetchall()
+        conn.close()
+
+        user_ids = [r[0] for r in rows if r and r[0] is not None]
+        if not user_ids:
+            bot.send_message(message.chat.id, "لا يوجد أعضاء في جدول users.")
+            return
+
+        status_msg = bot.send_message(
+            message.chat.id,
+            f"⏳ جاري إرسال الرسالة إلى <b>{len(user_ids)}</b> عضو...",
+            parse_mode="HTML",
+        )
+
+        sent = 0
+        failed = 0
+        for target_uid in user_ids:
+            try:
+                bot.send_message(target_uid, broadcast_text, parse_mode="HTML")
+                sent += 1
+            except Exception:
+                failed += 1
+
+        bot.edit_message_text(
+            f"✅ اكتمل الإرسال الجماعي:\n"
+            f"• وصلت إلى: <b>{sent}</b>\n"
+            f"• تعذّر وصولها إلى: <b>{failed}</b>",
+            chat_id=message.chat.id,
+            message_id=status_msg.message_id,
+            parse_mode="HTML",
+        )
