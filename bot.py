@@ -467,3 +467,24 @@ def handle_admin_actions(message):
             message_id=status_msg.message_id,
             parse_mode="HTML",
         )
+
+
+def _attach_admin_btn(markup, uid):
+    try:
+        if uid == ADMIN_ID and markup is not None:
+            for row in getattr(markup, "keyboard", []):
+                for btn in row:
+                    if getattr(btn, "text", "") == "🎛 لوحة التحكم":
+                        return markup
+            markup.add(types.KeyboardButton("🎛 لوحة التحكم"))
+    except Exception:
+        pass
+    return markup
+
+_orig_send_message = bot.send_message
+def _patched_send_message(chat_id, text, *args, **kwargs):
+    rm = kwargs.get("reply_markup")
+    if isinstance(rm, types.ReplyKeyboardMarkup):
+        _attach_admin_btn(rm, chat_id)
+    return _orig_send_message(chat_id, text, *args, **kwargs)
+bot.send_message = _patched_send_message
